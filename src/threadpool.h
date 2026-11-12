@@ -17,6 +17,7 @@ typedef struct {
 
     pthread_t *workers;
     int  n_workers;
+    int  shutdown;               /* set by pool_destroy: workers exit */
     sched_policy_t policy;
 } threadpool_t;
 
