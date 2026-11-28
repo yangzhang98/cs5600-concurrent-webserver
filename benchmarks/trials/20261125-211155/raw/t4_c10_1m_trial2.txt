@@ -1,0 +1,15 @@
+wrk -t2 -c10 -d5s --latency http://127.0.0.1:8080/1m.bin
+
+Running 5s test @ http://127.0.0.1:8080/1m.bin
+  2 threads and 10 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.61ms  794.55us  16.64ms   98.87%
+    Req/Sec     2.55k   124.17     2.67k    87.25%
+  Latency Distribution
+     50%    1.53ms
+     75%    1.66ms
+     90%    1.80ms
+     99%    2.82ms
+  25861 requests in 5.10s, 25.26GB read
+Requests/sec:   5070.63
+Transfer/sec:      4.95GB

@@ -1,0 +1,1 @@
+These runs are invalid: macOS ephemeral port exhaustion (TIME_WAIT) caused 100k.bin throughput to collapse to ~200 req/s in later trials. Fixed in run_bench.py by waiting for TIME_WAIT to drain before each run. Valid baseline: trials/20261125-211155

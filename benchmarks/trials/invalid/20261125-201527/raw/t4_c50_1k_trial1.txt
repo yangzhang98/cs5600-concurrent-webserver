@@ -1,0 +1,15 @@
+wrk -t2 -c50 -d3s --latency http://127.0.0.1:8080/1k.bin
+
+Running 3s test @ http://127.0.0.1:8080/1k.bin
+  2 threads and 50 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.96ms    6.88ms  77.86ms   97.66%
+    Req/Sec    12.17k     2.29k   13.47k    90.00%
+  Latency Distribution
+     50%    0.97ms
+     75%    1.03ms
+     90%    1.11ms
+     99%   46.54ms
+  72928 requests in 3.02s, 78.17MB read
+Requests/sec:  24112.74
+Transfer/sec:     25.85MB
