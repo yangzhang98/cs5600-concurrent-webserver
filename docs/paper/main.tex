@@ -1,0 +1,482 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{xcolor}
+
+% Remove before the final version: marks text that is still to be written.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\begin{document}
+
+\title{AdaptivePool: A Queue-Aware Adaptive\\Thread Pool for a Concurrent Web Server\\
+\large Draft --- Sprint 3 (first half)}
+
+\author{
+\IEEEauthorblockN{Yang (Selena) Zhang}
+\IEEEauthorblockA{Khoury College of Computer Sciences\\
+Northeastern University\\
+zhang.yang18@northeastern.edu}
+\and
+\IEEEauthorblockN{Minyuan Wang}
+\IEEEauthorblockA{Khoury College of Computer Sciences\\
+Northeastern University\\
+wang.miny@northeastern.edu}
+\and
+\IEEEauthorblockN{Yao Qin}
+\IEEEauthorblockA{Khoury College of Computer Sciences\\
+Northeastern University\\
+qin.yao1@northeastern.edu}
+}
+
+\maketitle
+
+% ---------------------------------------------------------------------------
+\begin{abstract}
+A web server built around a fixed-size thread pool must choose its pool size in
+advance: too few threads let bursts pile up in the request queue and inflate
+tail latency, while too many threads waste memory and compete for the CPU when
+traffic is light. We built a multi-threaded web server in C in which a master
+thread accepts connections and places them in a bounded buffer drained by a
+fixed pool of worker threads. Our research extension, AdaptivePool, adds a
+monitor thread that grows the pool quickly when the queue stays long and shrinks
+it slowly when workers sit idle. Our research question is whether, under bursty
+traffic, AdaptivePool lowers p99 latency compared with fixed pools of 1, 2, 4
+and 8 threads, and how many threads it uses to do so. This draft reports the
+baseline. Across 144 benchmark runs serving static files, throughput was set by
+file size rather than pool size (about 25{,}000, 16{,}500 and 4{,}000--5{,}300
+requests/s for 1\,KB, 100\,KB and 1\,MB files), and only 1\,MB files benefited
+from more workers (+34\% from 1 to 8 threads). Small-file p99 latency stayed at
+38--60\,ms for every pool size while p50 stayed below 5\,ms, which suggests that
+this tail does not come from waiting for a worker. We expect AdaptivePool to
+help only when request service times are long or bursty enough to keep workers
+busy, and we design our Sprint~4 workloads accordingly.
+\end{abstract}
+
+\begin{IEEEkeywords}
+thread pool, web server, producer/consumer, tail latency, adaptive concurrency
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Many servers handle concurrency with a pool of worker threads that take work
+from a shared queue. The design is simple and maps directly onto the
+producer/consumer pattern with a bounded buffer: one thread accepts connections
+and enqueues them, and workers dequeue and serve them~\cite{ostep-projects}.
+The weak point is the pool size. It is usually a single configuration value,
+fixed at startup, and the right value depends on traffic that the operator
+cannot predict. If the pool is too small, a burst of requests waits in the
+queue and the slowest requests, which users notice most, get much
+slower~\cite{dean2013tail}. If the pool is too large, most threads sit idle
+under normal load and still cost memory, scheduler work and lock contention when
+the load rises.
+
+An obvious fix is to let the server resize its pool at runtime. The idea is
+not new: SEDA's thread pool controller adds threads to a stage when its queue
+grows and removes threads that stay idle~\cite{welsh2001seda}, and Apache httpd
+spawns and retires worker processes based on how many threads are
+idle~\cite{apache2026maintenance}. Yet most widely used designs do not resize
+threads. nginx avoids the question by using single-threaded event loops and
+keeps a fixed-size pool only for blocking file
+operations~\cite{alexeev2012nginx,bartenev2015threadpools}, and recent work
+finds that static resource allocations often beat dynamic reallocation for
+short tasks~\cite{mcclure2022scheduling}. Whether adaptive sizing pays off is
+therefore an empirical question that depends on the workload, which makes it a
+good fit for a small, fully instrumented server where every variable can be
+controlled.
+
+In this project we build such a server for OSTEP Project~G.5 and use it to
+re-test the adaptive-pool idea. AdaptivePool replaces the fixed worker count
+with a feedback controller that samples the queue length, grows the pool
+exponentially while the queue stays long, and retires one idle worker at a time
+when the queue stays empty. This draft makes three contributions toward that
+goal: (1)~a working baseline server with a fixed thread pool and a bounded
+buffer, described in Section~\ref{sec:design}; (2)~an automated, reproducible
+benchmark rig, including a fix for a measurement artifact caused by TCP
+port exhaustion (Section~\ref{sec:method}); and (3)~baseline measurements that
+show when the size of a fixed pool does and does not matter
+(Section~\ref{sec:prelim}). Our research question is:
+
+\begin{quote}
+\emph{Under high-volatility (bursty) traffic, does a queue-aware adaptive
+thread pool reduce p99 request latency compared with fixed-size thread pools,
+and how many worker threads does it use to get there?}
+\end{quote}
+
+% ---------------------------------------------------------------------------
+\section{Related Work}
+
+\subsection{Threads versus events}
+The first question for any server is what the unit of concurrency should be.
+Pai et al.\ built multi-process, multi-threaded, single-process event-driven and
+asymmetric multi-process event-driven (AMPED) versions of one web server, Flash,
+and showed that an event loop that sends blocking disk work to helper processes
+can match or beat the thread-per-request designs~\cite{pai1999flash}. nginx took
+this path in production: a master process supervises a few single-threaded
+worker processes, each running a non-blocking event loop over many connections,
+which avoids creating and destroying a thread or process per
+connection~\cite{alexeev2012nginx}. In these designs the number of threads is
+not tied to the number of requests in flight, so the pool-sizing problem we
+study mostly disappears. Our server stays in the multi-threaded family because
+it follows the OSTEP producer/consumer model~\cite{ostep-projects}, and that
+family is where pool sizing matters.
+
+\subsection{Thread pools inside production servers}
+Event-driven servers did not abandon thread pools; they moved them to the
+blocking edges of the system. nginx added a thread pool so that reading an
+uncached file does not stall a worker's event loop, raising throughput on a
+disk-bound test from about 1 to 9.5\,Gbps, while warning that the pool only adds
+overhead when data is already in the page cache~\cite{bartenev2015threadpools}.
+Its implementation is the same structure OSTEP teaches: a producer that locks a
+mutex, appends a task and signals a condition variable, and consumers that wait
+in a \texttt{while} loop until the queue is non-empty~\cite{nginx2026threadpool}.
+The loop is required because POSIX allows spurious wakeups, a choice made so
+that condition variables stay fast on multiprocessors~\cite{so2011spurious}.
+The nginx pool is fixed at startup and rejects tasks when its queue is full
+instead of blocking the producer~\cite{nginx2026threadpool}. At Cloudflare,
+the large tail-latency win came from moving more blocking calls into this pool
+(about 6$\times$ lower peak p99 time-to-first-byte), not from changing its
+size~\cite{cheung2018scaled}. Cloudflare also showed that workers sharing one
+listen socket can receive very uneven shares of the load~\cite{majkowski2017worker},
+a reminder that adding workers does not guarantee that they do useful work.
+Apache httpd is the main server that resizes at runtime: each maintenance
+cycle it doubles the number of child processes it spawns while idle threads are
+scarce and retires only one child per cycle when there are too many idle
+threads~\cite{apache2026maintenance}.
+
+\subsection{Adapting resources to load}
+SEDA is the closest ancestor of AdaptivePool. It splits a service into stages
+connected by queues, and its thread pool controller uses queue length to add
+threads and idle time to remove them~\cite{welsh2001seda}. Arachne argues that
+the resource to adapt is cores, not threads: its applications request cores
+from a central arbiter based on load, which cut memcached tail latency by more
+than 10$\times$~\cite{qin2018arachne}. On a machine with few cores, more threads
+cannot add CPU, which is the main way an adaptive thread pool can fail.
+McClure et al.\ compare core-allocation and load-balancing policies in
+simulation and find that, for microsecond-scale tasks, static allocations often
+outperform reallocation because reallocation itself has a
+cost~\cite{mcclure2022scheduling}. Scheduling order matters as well: serving
+short requests first can greatly reduce mean response time for static web
+content~\cite{harchol2003sizebased}.
+
+\subsection{Positioning}
+AdaptivePool combines SEDA's queue-length signal~\cite{welsh2001seda} with
+httpd's ``grow fast, shrink slowly'' policy~\cite{apache2026maintenance}, but
+applies them to individual threads in a single-queue server rather than to
+stages or processes. We do not claim the mechanism is new. Our contribution is
+to measure, under controlled steady and bursty workloads, when it beats a
+well-chosen fixed pool and when it loses, given the evidence that static
+allocation is often enough~\cite{mcclure2022scheduling} and that tail latency
+often comes from where work runs rather than how many threads run
+it~\cite{cheung2018scaled}.
+
+% ---------------------------------------------------------------------------
+\section{System Design}
+\label{sec:design}
+
+\subsection{Overview}
+The server is about 400 lines of C11 with POSIX threads, split into a master
+thread (\texttt{main.c}), a listening socket (\texttt{net.c}), request handling
+(\texttt{http.c}) and the thread pool (\texttt{threadpool.c}). We wrote it from
+scratch instead of starting from the OSTEP starter code so that every line is
+easy to explain; its structure follows the OSTEP project~\cite{ostep-projects}.
+It is started as \texttt{wserver -p port -t threads -b buffers}. The master
+thread opens a listening socket (backlog 128) and loops on \texttt{accept()}.
+Each accepted connection descriptor is placed in a bounded circular buffer of
+\texttt{-b} slots, and \texttt{-t} worker threads created at startup take
+descriptors out in FIFO order, serve the request and close the connection.
+Fig.~\ref{fig:seq} shows this path as a UML sequence diagram from our Sprint~1
+design; the timestamps it records are part of the instrumentation planned for
+Sprint~4.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/seq_normal_request.png}
+\caption{Sequence diagram of one request (FIFO). The master only accepts and
+enqueues; a worker reads, serves and closes the connection. The
+\texttt{t\_arrive}/\texttt{t\_dequeue}/\texttt{t\_done} timestamps are planned
+for Sprint~4 and are not yet in the baseline code.}
+\label{fig:seq}
+\end{figure}
+
+\subsection{Bounded buffer}
+The buffer is protected by one mutex and two condition variables,
+\texttt{not\_empty} and \texttt{not\_full}. Workers wait on \texttt{not\_empty}
+inside a \texttt{while (count == 0)} loop, not an \texttt{if}, because another
+worker may take the request first or the wait may return
+spuriously~\cite{so2011spurious}. After dequeuing, a worker signals
+\texttt{not\_full}, releases the lock, and only then handles the request, so the
+lock is held only for a few instructions and workers serve requests in
+parallel. This matches the consumer loop in nginx's thread
+pool~\cite{nginx2026threadpool}. There is no busy waiting anywhere.
+
+\subsection{Backpressure: block instead of reject}
+When the buffer is full, the master waits on \texttt{not\_full} and stops
+calling \texttt{accept()}. New clients then wait in the kernel's listen queue
+(the backlog mentioned in performance-tuning guides as
+\texttt{somaxconn}~\cite{dejonghe2017cookbook}), and no request is dropped by
+the server. nginx makes the opposite choice: its thread pool rejects a task and
+logs an error when the queue is full~\cite{nginx2026threadpool}. We keep
+blocking backpressure because it matches the OSTEP bounded buffer and because
+it makes queue length a clean signal for AdaptivePool: work that cannot enter
+the buffer is still waiting rather than lost.
+
+\subsection{Request handling}
+A worker reads the request headers, parses the request line, and serves files
+from a document root (\texttt{www/}). It returns 200 with a
+\texttt{Content-Type} chosen from the file extension, 400 for a malformed
+request line, 403 for paths containing \texttt{..}, directories or unreadable
+files, 404 for missing files, and 501 for methods other than \texttt{GET}.
+Files are copied to the socket in 64\,KB chunks, and short writes are retried, so
+large files never need to fit in memory. Every response carries
+\texttt{Connection: close}, so each request uses a new TCP connection; this
+choice has a large effect on our measurements (Section~\ref{sec:method}). The
+server ignores \texttt{SIGPIPE} so that a client that disconnects mid-response
+cannot kill it, and on \texttt{SIGINT} it closes the listening socket, wakes
+every worker with a broadcast, joins them, and exits with status 0.
+
+\subsection{AdaptivePool (research extension, planned)}
+AdaptivePool keeps the same buffer and workers but makes the pool size a
+runtime variable between a minimum and a maximum. A monitor thread wakes every
+sampling interval (about 50\,ms) and reads the queue length and the number of
+idle workers. If the queue stays above a high watermark for $k$ consecutive
+samples, it creates $\min(\mathit{spawn\_rate}, \mathit{max} - n)$ new workers
+and doubles \textit{spawn\_rate}, following httpd's exponential spawn
+rate~\cite{apache2026maintenance}. If the queue stays empty and workers stay
+idle for a longer window, it retires one worker per round. Retirement is
+cooperative: the monitor increments a \texttt{retire\_target} counter and
+broadcasts on \texttt{not\_empty}; an idle worker that wakes, finds no work and
+sees a positive target decrements it and exits, so no worker is stopped in the
+middle of a request. Different thresholds and windows for growing and shrinking
+add hysteresis so that the pool does not oscillate.
+
+% ---------------------------------------------------------------------------
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Benchmark rig}
+Following the ``measure a baseline first, then change one thing'' approach
+recommended for web-server tuning~\cite{dejonghe2017cookbook}, all measurements
+are automated by two scripts in the repository's \texttt{benchmarks/}
+directory. For each pool size, \texttt{run\_bench.py} starts the server, waits for the port to open, runs the load generator for
+every configuration and trial, saves the unedited output of every run, and
+stops the server. \texttt{summarize.py} parses the raw files into a per-run
+table, computes the mean and standard deviation per configuration, and draws
+the graphs. The server is treated as a black box and loaded from outside with
+\texttt{wrk} 4.2.0~\cite{glozer-wrk}.
+
+\subsection{Variables}
+The independent variables are the number of worker threads (1, 2, 4, 8), the
+number of concurrent client connections (10, 50, 100, 200), and the size of the
+requested file (1\,KB, 100\,KB, 1\,MB). The dependent variables are throughput
+(requests/s) and latency (mean, p50, p90 and p99) as reported by \texttt{wrk},
+plus socket errors and non-2xx responses as a correctness check. Held constant
+are the buffer size (16 slots), FIFO order, two \texttt{wrk} threads, a 5\,s
+run length and the machine. Each of the 48 configurations was run three times,
+for 144 runs in total. All 144 runs reported zero socket errors and zero non-2xx
+responses.
+
+\subsection{Environment}
+Server and client ran on the same machine, an Apple MacBook Pro with an 8-core
+M1 Pro and 16\,GB of memory running macOS 15.7.4, communicating over the
+loopback interface. The files
+are small enough to stay in the page cache, so this baseline measures CPU,
+memory-copy and network-stack costs rather than disk I/O. The machine
+specification is saved with every run (\texttt{env.txt}).
+
+\subsection{A measurement pitfall: ephemeral port exhaustion}
+Our first full run produced impossible results: in later trials of the same
+100\,KB configuration, throughput collapsed from about 16{,}000 to about
+200\,requests/s while \texttt{wrk} reported no errors. Because the server closes
+every connection, \texttt{wrk} opens a new connection, and uses a new local
+port, for every request. macOS provides 16{,}384 ephemeral ports
+(49152--65535), and each closed connection holds its port in the
+\texttt{TIME\_WAIT} state for 30\,s (twice the 15\,s maximum segment lifetime).
+At more than 15{,}000 requests/s, back-to-back runs used up the available ports;
+in a manual check, three back-to-back 5\,s runs left 31{,}956 sockets in
+\texttt{TIME\_WAIT}. The
+rig now waits before every run until fewer than 2{,}000 sockets are in
+\texttt{TIME\_WAIT} and records that count and the wait time with each result.
+The invalid runs are kept, with an explanation, in
+\texttt{benchmarks/trials/invalid/}. After the fix, the variation between trials
+was at most about 2\% of the mean throughput in every configuration.
+
+\subsection{Limitations}
+\texttt{wrk} is a closed-loop generator: each connection sends its next request
+only after the previous one completes, so it cannot create bursts and it slows
+down when the server does. Client and server also share the same cores. Both
+limit how hard this baseline can push the thread pool, and Sprint~4 adds an
+open-loop generator (Section~\ref{sec:results}). The server also logs every
+request line to standard output (redirected to \texttt{/dev/null} during
+benchmarks), which serializes workers briefly on the stdio lock; we will measure
+its cost before the Sprint~4 comparison.
+
+% ---------------------------------------------------------------------------
+\section{Preliminary Results: Fixed-Pool Baseline}
+\label{sec:prelim}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/throughput_vs_threads.pdf}
+\caption{Baseline throughput versus number of worker threads for each file size
+and number of concurrent connections (mean of 3 trials; error bars show one
+standard deviation and are mostly smaller than the markers).}
+\label{fig:tput}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Baseline at 50 concurrent connections: throughput (requests/s, mean
+$\pm$ std.\ dev.\ of 3 trials) and p50/p99 latency (ms).}
+\label{tab:baseline}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+ & & \multicolumn{4}{c}{Worker threads} \\
+\cmidrule(l){3-6}
+File & Metric & 1 & 2 & 4 & 8 \\
+\midrule
+\multirow{3}{*}{1\,KB}
+ & req/s & 25{,}013\,$\pm$\,83 & 24{,}635\,$\pm$\,184 & 24{,}419\,$\pm$\,86 & 25{,}182\,$\pm$\,512 \\
+ & p50 & 0.93 & 0.95 & 0.96 & 0.93 \\
+ & p99 & 51.0 & 41.5 & 55.7 & 44.7 \\
+\midrule
+\multirow{3}{*}{100\,KB}
+ & req/s & 16{,}493\,$\pm$\,102 & 16{,}451\,$\pm$\,119 & 16{,}913\,$\pm$\,114 & 16{,}992\,$\pm$\,83 \\
+ & p50 & 1.46 & 1.45 & 1.37 & 1.42 \\
+ & p99 & 22.4 & 19.3 & 17.8 & 25.2 \\
+\midrule
+\multirow{3}{*}{1\,MB}
+ & req/s & 3{,}940\,$\pm$\,17 & 4{,}857\,$\pm$\,43 & 5{,}169\,$\pm$\,8 & 5{,}282\,$\pm$\,9 \\
+ & p50 & 12.4 & 9.66 & 9.09 & 8.52 \\
+ & p99 & 17.7 & 16.0 & 15.1 & 14.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Throughput depends on file size, not pool size}
+Fig.~\ref{fig:tput} and Table~\ref{tab:baseline} show that file size, not the
+number of workers, determines throughput. For 1\,KB files every configuration
+served between 22{,}745 and 25{,}182 requests/s, and a single worker was as fast
+as eight. For 100\,KB files the range was 15{,}027 to 16{,}992 requests/s, again
+with no consistent effect of pool size. Throughput fell slightly as connections
+increased from 10 to 200 (for example, from 25{,}150 to 23{,}371 requests/s for
+1\,KB with one worker), so more clients did not mean more work done.
+
+The 1\,MB files are the only case where more workers helped. At 50 connections,
+going from one to two workers raised throughput by 23\% (3{,}940 to 4{,}857
+requests/s), and eight workers reached 5{,}282 requests/s, 34\% above one
+worker. A single worker serving 3{,}940 requests/s spends about 0.25\,ms per
+request, most of it copying 1\,MB through the socket, so a second worker can
+overlap that copy with another request. Beyond two workers the gains were small
+(6\% from two to four, 2\% from four to eight), so another resource, such as the
+single accept loop or the client sharing the same cores, becomes the limit.
+
+For small files, a worker finishes each request in a few microseconds of
+user-level work, while every request also needs a new TCP connection to be
+accepted and torn down. Our interpretation is that the per-connection cost,
+which falls on the single master thread and the kernel rather than on the
+workers, dominates, so the pool is rarely the bottleneck. This agrees with the
+warning that a thread pool adds nothing when the work never
+blocks~\cite{bartenev2015threadpools}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/latency_percentiles.pdf}
+\caption{Latency percentiles at 50 connections for 1\,KB and 1\,MB files
+(log scale). For 1\,KB files, p99 is 38--53$\times$ p90 at every pool size.}
+\label{fig:lat}
+\end{figure}
+
+\subsection{Median latency follows concurrency}
+Because \texttt{wrk} is closed-loop, median latency mostly reflects how many
+requests are in flight. For 1\,KB files with one worker, p50 rose from 0.19\,ms
+at 10 connections to 4.1\,ms at 200 while throughput stayed flat. For 1\,MB
+files, adding workers did lower p50 (12.4\,ms with one worker versus 8.5\,ms
+with eight at 50 connections), matching the throughput gain.
+
+\subsection{A tail that does not come from the pool}
+The most surprising result is the tail latency of small files
+(Fig.~\ref{fig:lat}). For 1\,KB files, p99 was between 38 and 60\,ms in every
+configuration, while p90 never exceeded 4.7\,ms and p50 at 10 connections was
+0.19\,ms. In other words, about 1\% of requests were tens of times slower than
+the rest, and adding workers did not change that. 1\,MB files, which open about
+five times fewer connections per second, showed a tight distribution instead:
+at 10 connections their p99 was only 2.5--3.5\,ms. 100\,KB files fell in
+between, with p99 of 15--25\,ms and large variation between trials.
+
+Since the tail is the same with one worker as with eight, it cannot be caused by
+requests waiting in our buffer for a free worker. It grows with the rate of new
+connections, so our current hypothesis is that it comes from connection
+establishment, for example connections waiting in the kernel's listen queue
+(backlog 128) behind the single accept loop. We have not confirmed this yet. The
+per-request timestamps planned for Sprint~4 (Fig.~\ref{fig:seq}) will separate
+time spent before \texttt{accept()}, in the buffer, and in service. This matters
+for our research question: AdaptivePool can only reduce latency that comes from
+queueing for workers, so we must show that our Sprint~4 workloads create that
+kind of queueing before crediting any improvement to the pool.
+
+\subsection{What the baseline means for Sprint 4}
+The baseline gives us the control group, and it also shows that cache-resident
+static files are the wrong workload for testing pool sizing: workers are idle
+most of the time and the pool size barely matters. Pool size can only matter
+when service times are long enough to keep workers busy. Our Sprint~4 workloads
+therefore add requests that block (an I/O-bound handler that sleeps) and
+requests that compute (a CPU-bound handler), sent with steady and bursty
+arrival patterns.
+
+% ---------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+\emph{This section will be completed in Sprint 4. The figures below are
+placeholders showing what we will measure.}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/planned_results.pdf}
+\caption{Placeholder graphs for Sprint~4 (axes only): (a)~p99 latency over time
+under bursty load, one line per pool configuration; (b)~live worker threads over
+time; (c)~p99 latency versus average live workers, one point per configuration.}
+\label{fig:planned}
+\end{figure}
+
+\subsection{Experimental setup}
+An open-loop load generator will send requests at a target rate (about
+1{,}000 requests/s) with steady (Poisson) or bursty (on/off) arrivals, mixing
+static files, an I/O-bound handler and a CPU-bound handler. We will compare
+fixed pools of 1, 2, 4 and 8 workers against AdaptivePool with a minimum of 1
+and a maximum of 8, repeating each configuration at least three times.
+
+\subsection{Latency under steady and bursty load}
+Fig.~\ref{fig:planned}(a): p99 latency (y-axis, ms) over time (x-axis, s) during
+bursty traffic, one line per pool configuration. A summary table will report
+p50, p99, throughput and makespan for steady and bursty load.
+
+\subsection{Thread cost}
+Fig.~\ref{fig:planned}(b): number of live worker threads (y-axis) over time
+(x-axis, s) for AdaptivePool, overlaid with the queue length. Fig.~\ref{fig:planned}(c):
+p99 latency (y-axis, ms) against the average number of live threads (x-axis),
+one point per configuration, to show the latency each design buys per thread.
+
+\subsection{Where AdaptivePool should lose}
+Following our related work, we will run the cases where we expect a fixed pool
+to win: CPU-bound requests on few cores~\cite{qin2018arachne}, bursts shorter
+than the sampling interval, load that rises and falls at the period of the
+shrink window, and steady traffic~\cite{mcclure2022scheduling}.
+\todo{results and analysis}
+
+
+\section{Analysis and Conclusion}
+\todo{Sprint 4}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

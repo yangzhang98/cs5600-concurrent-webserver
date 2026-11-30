@@ -1,0 +1,138 @@
+% References for the AdaptivePool paper.
+% [1]-[12] are the entries of our Sprint 2 annotated bibliography (docs/bibliography.md);
+% the rest were cited in our Sprint 1 proposal or are tools we use.
+
+@inproceedings{pai1999flash,
+  author    = {Vivek S. Pai and Peter Druschel and Willy Zwaenepoel},
+  title     = {Flash: An Efficient and Portable Web Server},
+  booktitle = {Proceedings of the 1999 USENIX Annual Technical Conference},
+  pages     = {199--212},
+  year      = {1999}
+}
+
+@inproceedings{welsh2001seda,
+  author    = {Matt Welsh and David Culler and Eric Brewer},
+  title     = {{SEDA}: An Architecture for Well-Conditioned, Scalable Internet Services},
+  booktitle = {Proceedings of the 18th ACM Symposium on Operating Systems Principles (SOSP '01)},
+  pages     = {230--243},
+  year      = {2001}
+}
+
+@inproceedings{qin2018arachne,
+  author    = {Henry Qin and Qian Li and Jacqueline Speiser and Peter Kraft and John Ousterhout},
+  title     = {Arachne: Core-Aware Thread Management},
+  booktitle = {13th USENIX Symposium on Operating Systems Design and Implementation (OSDI '18)},
+  pages     = {145--160},
+  year      = {2018}
+}
+
+@incollection{dejonghe2017cookbook,
+  author    = {Derek DeJonghe},
+  title     = {Performance Tuning},
+  booktitle = {Complete {NGINX} Cookbook: Advanced Recipes for Operations},
+  chapter   = {30},
+  publisher = {O'Reilly Media},
+  year      = {2017}
+}
+
+@incollection{alexeev2012nginx,
+  author    = {Andrew Alexeev},
+  title     = {nginx},
+  booktitle = {The Architecture of Open Source Applications, Volume {II}},
+  editor    = {Amy Brown and Greg Wilson},
+  chapter   = {14},
+  publisher = {Lulu.com},
+  year      = {2012}
+}
+
+@misc{bartenev2015threadpools,
+  author       = {Valentin Bartenev},
+  title        = {Thread Pools in {NGINX} Boost Performance 9x!},
+  howpublished = {F5 / NGINX Blog},
+  note         = {June 19, 2015. \url{https://www.f5.com/company/blog/nginx/thread-pools-boost-performance-9x}},
+  year         = {2015}
+}
+
+@misc{majkowski2017worker,
+  author       = {Marek Majkowski},
+  title        = {Why does one {NGINX} worker take all the load?},
+  howpublished = {The Cloudflare Blog},
+  note         = {October 23, 2017. \url{https://blog.cloudflare.com/the-sad-state-of-linux-socket-balancing}},
+  year         = {2017}
+}
+
+@misc{so2011spurious,
+  author       = {{Stack Overflow contributors}},
+  title        = {Why does pthread\_cond\_wait have spurious wakeups?},
+  howpublished = {Stack Overflow},
+  note         = {\url{https://stackoverflow.com/questions/8594591}},
+  year         = {2011}
+}
+
+@misc{nginx2026threadpool,
+  author       = {{Nginx, Inc.} and Valentin V. Bartenev and Ruslan Ermilov},
+  title        = {ngx\_thread\_task\_post() and ngx\_thread\_pool\_cycle()},
+  howpublished = {nginx source code, release-1.31.8, src/core/ngx\_thread\_pool.c, lines 230--361},
+  note         = {\url{https://github.com/nginx/nginx/blob/release-1.31.8/src/core/ngx_thread_pool.c}},
+  year         = {2026}
+}
+
+@misc{apache2026maintenance,
+  author       = {{Apache Software Foundation}},
+  title        = {perform\_idle\_server\_maintenance()},
+  howpublished = {Apache httpd source code, 2.4.69, server/mpm/worker/worker.c, lines 1400--1605},
+  note         = {\url{https://github.com/apache/httpd/blob/2.4.69/server/mpm/worker/worker.c}},
+  year         = {2026}
+}
+
+@inproceedings{mcclure2022scheduling,
+  author    = {Sarah McClure and Amy Ousterhout and Scott Shenker and Sylvia Ratnasamy},
+  title     = {Efficient Scheduling Policies for Microsecond-Scale Tasks},
+  booktitle = {19th USENIX Symposium on Networked Systems Design and Implementation (NSDI '22)},
+  pages     = {1--18},
+  year      = {2022}
+}
+
+@misc{cheung2018scaled,
+  author       = {Ka-Hing Cheung},
+  title        = {How we scaled nginx and saved the world 54 years every day},
+  howpublished = {The Cloudflare Blog},
+  note         = {July 31, 2018. \url{https://blog.cloudflare.com/how-we-scaled-nginx-and-saved-the-world-54-years-every-day/}},
+  year         = {2018}
+}
+
+@article{dean2013tail,
+  author  = {Jeffrey Dean and Luiz Andr{\'e} Barroso},
+  title   = {The Tail at Scale},
+  journal = {Communications of the ACM},
+  volume  = {56},
+  number  = {2},
+  pages   = {74--80},
+  month   = feb,
+  year    = {2013}
+}
+
+@article{harchol2003sizebased,
+  author  = {Mor Harchol-Balter and Bianca Schroeder and Nikhil Bansal and Mukesh Agrawal},
+  title   = {Size-Based Scheduling to Improve Web Performance},
+  journal = {ACM Transactions on Computer Systems},
+  month   = may,
+  volume  = {21},
+  number  = {2},
+  pages   = {207--233},
+  year    = {2003}
+}
+
+@misc{ostep-projects,
+  author       = {Remzi H. Arpaci-Dusseau},
+  title        = {{OSTEP} Projects: Concurrent Web Server},
+  howpublished = {GitHub repository ostep-projects, folder concurrency-webserver},
+  note         = {\url{https://github.com/remzi-arpacidusseau/ostep-projects/tree/master/concurrency-webserver}}
+}
+
+@misc{glozer-wrk,
+  author       = {Will Glozer},
+  title        = {wrk: a {HTTP} benchmarking tool},
+  howpublished = {\url{https://github.com/wg/wrk}},
+  note         = {Version 4.2.0}
+}

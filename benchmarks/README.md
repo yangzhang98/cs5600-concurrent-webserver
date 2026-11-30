@@ -28,7 +28,7 @@ Close other apps and don't use the machine while the full run is going.
 | **Independent variables** | worker threads in the pool (1, 2, 4, 8); concurrent connections (10, 50, 100, 200); requested file size (1 KB, 100 KB, 1 MB) |
 | **Dependent variables** | requests/sec; latency mean, p50, p90, p99; socket errors and non-2xx responses |
 | **Held constant** | bounded buffer size (16), FIFO scheduling, 2 wrk threads, 5 s per run, same machine |
-| **Trials** | 5 per configuration (48 configurations, 240 runs), reported as mean ± standard deviation |
+| **Trials** | `--trials` per configuration (default 5), reported as mean ± standard deviation. Our baseline (`trials/20261125-211155`) used 3 trials: 48 configurations, 144 runs |
 
 The server is restarted for each thread count.
 
