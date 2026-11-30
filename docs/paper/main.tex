@@ -186,11 +186,14 @@ thread (\texttt{main.c}), a listening socket (\texttt{net.c}), request handling
 (\texttt{http.c}) and the thread pool (\texttt{threadpool.c}). We wrote it from
 scratch instead of starting from the OSTEP starter code so that every line is
 easy to explain; its structure follows the OSTEP project~\cite{ostep-projects}.
-It is started as \texttt{wserver -p port -t threads -b buffers}. The master
-thread opens a listening socket (backlog 128) and loops on \texttt{accept()}.
-Each accepted connection descriptor is placed in a bounded circular buffer of
-\texttt{-b} slots, and \texttt{-t} worker threads created at startup take
-descriptors out in FIFO order, serve the request and close the connection.
+Terms in italics are defined in our project glossary
+(\texttt{docs/glossary.md}). The server is started as
+\texttt{wserver -p port -t threads -b buffers}. The \emph{master thread} opens
+a listening socket with a \emph{listen backlog} of 128 and loops on
+\texttt{accept()}. Each accepted connection descriptor is placed in a
+\emph{bounded buffer}, a circular queue of \texttt{-b} slots, and \texttt{-t}
+\emph{worker threads} created at startup take descriptors out in \emph{FIFO}
+order, serve the request and close the connection.
 Fig.~\ref{fig:seq} shows this path as a UML sequence diagram from our Sprint~1
 design; the timestamps it records are part of the instrumentation planned for
 Sprint~4.
@@ -206,18 +209,19 @@ for Sprint~4 and are not yet in the baseline code.}
 \end{figure}
 
 \subsection{Bounded buffer}
-The buffer is protected by one mutex and two condition variables,
+Following the \emph{producer/consumer} pattern, the buffer is protected by one
+\emph{mutex} and two \emph{condition variables},
 \texttt{not\_empty} and \texttt{not\_full}. Workers wait on \texttt{not\_empty}
 inside a \texttt{while (count == 0)} loop, not an \texttt{if}, because another
-worker may take the request first or the wait may return
-spuriously~\cite{so2011spurious}. After dequeuing, a worker signals
+worker may take the request first or the wait may end in a
+\emph{spurious wakeup}~\cite{so2011spurious}. After dequeuing, a worker signals
 \texttt{not\_full}, releases the lock, and only then handles the request, so the
 lock is held only for a few instructions and workers serve requests in
 parallel. This matches the consumer loop in nginx's thread
 pool~\cite{nginx2026threadpool}. There is no busy waiting anywhere.
 
 \subsection{Backpressure: block instead of reject}
-When the buffer is full, the master waits on \texttt{not\_full} and stops
+When the buffer is full, the server applies \emph{backpressure}: the master waits on \texttt{not\_full} and stops
 calling \texttt{accept()}. New clients then wait in the kernel's listen queue
 (the backlog mentioned in performance-tuning guides as
 \texttt{somaxconn}~\cite{dejonghe2017cookbook}), and no request is dropped by
@@ -235,7 +239,7 @@ request line, 403 for paths containing \texttt{..}, directories or unreadable
 files, 404 for missing files, and 501 for methods other than \texttt{GET}.
 Files are copied to the socket in 64\,KB chunks, and short writes are retried, so
 large files never need to fit in memory. Every response carries
-\texttt{Connection: close}, so each request uses a new TCP connection; this
+\emph{Connection: close}, so each request uses a new TCP connection; this
 choice has a large effect on our measurements (Section~\ref{sec:method}). The
 server ignores \texttt{SIGPIPE} so that a client that disconnects mid-response
 cannot kill it, and on \texttt{SIGINT} it closes the listening socket, wakes
@@ -243,18 +247,18 @@ every worker with a broadcast, joins them, and exits with status 0.
 
 \subsection{AdaptivePool (research extension, planned)}
 AdaptivePool keeps the same buffer and workers but makes the pool size a
-runtime variable between a minimum and a maximum. A monitor thread wakes every
-sampling interval (about 50\,ms) and reads the queue length and the number of
-idle workers. If the queue stays above a high watermark for $k$ consecutive
+runtime variable between a minimum and a maximum. A \emph{monitor thread} wakes
+every \emph{sampling interval} (about 50\,ms) and reads the queue length and the number of
+idle workers. If the queue stays above a \emph{high watermark} for $k$ consecutive
 samples, it creates $\min(\mathit{spawn\_rate}, \mathit{max} - n)$ new workers
-and doubles \textit{spawn\_rate}, following httpd's exponential spawn
+and doubles the \emph{spawn rate}, following httpd's exponential spawn
 rate~\cite{apache2026maintenance}. If the queue stays empty and workers stay
-idle for a longer window, it retires one worker per round. Retirement is
+idle for a longer window, it retires one worker per round. \emph{Worker retirement} is
 cooperative: the monitor increments a \texttt{retire\_target} counter and
 broadcasts on \texttt{not\_empty}; an idle worker that wakes, finds no work and
 sees a positive target decrements it and exits, so no worker is stopped in the
 middle of a request. Different thresholds and windows for growing and shrinking
-add hysteresis so that the pool does not oscillate.
+add \emph{hysteresis} so that the pool does not oscillate.
 
 % ---------------------------------------------------------------------------
 \section{Methodology}
@@ -295,7 +299,7 @@ Our first full run produced impossible results: in later trials of the same
 100\,KB configuration, throughput collapsed from about 16{,}000 to about
 200\,requests/s while \texttt{wrk} reported no errors. Because the server closes
 every connection, \texttt{wrk} opens a new connection, and uses a new local
-port, for every request. macOS provides 16{,}384 ephemeral ports
+\emph{ephemeral port}, for every request. macOS provides 16{,}384 ephemeral ports
 (49152--65535), and each closed connection holds its port in the
 \texttt{TIME\_WAIT} state for 30\,s (twice the 15\,s maximum segment lifetime).
 At more than 15{,}000 requests/s, back-to-back runs used up the available ports;
@@ -308,11 +312,11 @@ The invalid runs are kept, with an explanation, in
 was at most about 2\% of the mean throughput in every configuration.
 
 \subsection{Limitations}
-\texttt{wrk} is a closed-loop generator: each connection sends its next request
+\texttt{wrk} is a \emph{closed-loop load generator}: each connection sends its next request
 only after the previous one completes, so it cannot create bursts and it slows
 down when the server does. Client and server also share the same cores. Both
 limit how hard this baseline can push the thread pool, and Sprint~4 adds an
-open-loop generator (Section~\ref{sec:results}). The server also logs every
+\emph{open-loop load generator} (Section~\ref{sec:results}). The server also logs every
 request line to standard output (redirected to \texttt{/dev/null} during
 benchmarks), which serializes workers briefly on the stdio lock; we will measure
 its cost before the Sprint~4 comparison.
@@ -470,11 +474,10 @@ Following our related work, we will run the cases where we expect a fixed pool
 to win: CPU-bound requests on few cores~\cite{qin2018arachne}, bursts shorter
 than the sampling interval, load that rises and falls at the period of the
 shrink window, and steady traffic~\cite{mcclure2022scheduling}.
-\todo{results and analysis}
 
 
 \section{Analysis and Conclusion}
-\todo{Sprint 4}
+\emph{To be completed in Sprint 4.}
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
