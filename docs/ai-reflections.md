@@ -29,3 +29,25 @@ I used ChatGPT and Claude this sprint, mainly to understand the concurrency idea
 What helped most was talking through how different pool sizes might behave under different workloads. It pushed me to look beyond throughput and see why p99 latency, queueing delay, and average thread count matter for an adaptive pool. It also helped me understand why our pool grows fast under queue pressure but shrinks slowly when idle.
 
 Where it went wrong: AI sometimes made performance explanations sound more convincing than our evidence supported. In our Sprint 1 exploration, our CPU workload used wall-clock busy waiting, which looked reasonable but counted time spent waiting for the CPU as real work, so the results were misleading. We had to go back to the code and redefine the workload ourselves. My takeaway is that AI is good for exploring ideas, but it can’t replace carefully designed experiments and our own reasoning about the results.
+
+---
+
+## Sprint 3
+
+### Selena (Yang) Zhang
+
+This sprint I used Claude as a helper in three places: writing the thread pool and bounded buffer, building the benchmark scripts with `wrk`, and getting ideas for the first half of our IEEE paper.
+
+The most helpful part was the benchmarks. I didn't really know how to test a web server before, and Claude helped me set up a script that runs different thread counts, connection counts and file sizes and turns the results into graphs. Seeing our server hit around 22,000 requests per second with no errors was a nice moment, and it gave us real numbers for the paper.
+
+But it also made mistakes I had to catch. One citation it suggested for the paper didn't have a real source I could check, so I didn't use it. When it updated the README, it overwrote some of our Sprint 3 content, and I had to restore it from git. I also found out `wrk` is a closed-loop tool, so our latency numbers might look better than they really are. We'll list that as a limitation and try an open-loop tool like wrk2 in Sprint 4.
+
+My takeaway: AI is great for getting a first version fast, but I still need to check every number and every reference myself.
+
+### Minyuan Wang
+
+_TODO: Minyuan, please add your Sprint 3 entry (~100–200 words)._
+
+### Yao Qin
+
+_TODO: Yao, please add your Sprint 3 entry (~100–200 words)._
