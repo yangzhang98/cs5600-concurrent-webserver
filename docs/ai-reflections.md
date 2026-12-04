@@ -46,8 +46,20 @@ My takeaway: AI is great for getting a first version fast, but I still need to c
 
 ### Minyuan Wang
 
-_TODO: Minyuan, please add your Sprint 3 entry (~100–200 words)._
+This sprint I used ChatGPT and Claude mainly to think through the implementation and integration of our concurrent web server. I used AI to help reason about how the main server loop, worker threads, and bounded buffer should work together, and to get suggestions when I was unsure how to organize or debug parts of the implementation.
+
+What helped most was using AI as a second perspective when connecting the different components. It helped me break down problems and identify possible edge cases, especially around coordinating the master thread and worker threads. This made it easier to understand how the pieces fit together.
+
+Where it went wrong: some suggestions were too generic and did not fully match our existing architecture or implementation decisions. I still had to compare the suggestions with our actual code, test the behavior, and make adjustments rather than accepting the generated solution directly.
+
+My takeaway is that AI can speed up implementation and debugging, but understanding the overall system and verifying that the components work together is still our responsibility.
 
 ### Yao Qin
 
-_TODO: Yao, please add your Sprint 3 entry (~100–200 words)._
+This sprint I used ChatGPT and Claude mainly to help reason about the performance evaluation of our concurrent web server and the research questions for our paper. I used AI to discuss how worker thread counts and concurrent connections could affect throughput and latency, and why metrics such as p50, p90, and p99 latency are useful in addition to requests per second.
+
+What helped most was having AI explain possible interpretations of benchmark results and help organize technical ideas for the paper. It helped me think more carefully about the trade-offs between throughput, response time, and resource usage, which will also matter when we evaluate AdaptivePool in Sprint 4.
+
+Where it went wrong: AI sometimes suggested explanations that sounded reasonable but were not necessarily supported by our actual benchmark data. A performance result alone does not prove why the system behaved that way. We still needed to examine the measurements and distinguish observations from hypotheses.
+
+My takeaway is that AI is useful for exploring performance questions and organizing technical writing, but conclusions must come from our experiments and verified evidence.
