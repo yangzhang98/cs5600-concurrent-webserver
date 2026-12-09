@@ -99,6 +99,8 @@ def main():
     ap.add_argument("--trials", type=int, default=5)
     ap.add_argument("--duration", default="5s")
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--adaptive", action="store_true",
+                    help="Sprint 4: run the same matrix with AdaptivePool (-a -m 1 -t <threads as max>)")
     ap.add_argument("--tw-limit", type=int, default=2000,
                     help="start a run only when fewer TIME_WAIT sockets than this (default 2000)")
     ap.add_argument("--max-wait", type=int, default=60,
@@ -110,11 +112,13 @@ def main():
     if not os.path.exists(SERVER):
         sys.exit("wserver not found - run `make` in the repo root first")
 
-    run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ("-static-adaptive" if a.adaptive else "")
     run_dir = os.path.join(TRIALS, run_id)
     raw_dir = os.path.join(run_dir, "raw")
     os.makedirs(raw_dir, exist_ok=True)
     record_env(os.path.join(run_dir, "env.txt"))
+    with open(os.path.join(run_dir, "env.txt"), "a") as ef:
+        ef.write(f"mode: {'adaptive (-a -m 1, -t = max workers)' if a.adaptive else 'fixed pool'}\n")
 
     csv_path = os.path.join(run_dir, "results.csv")
     fields = ["threads", "conns", "file", "trial", "rps", "lat_avg_ms",
@@ -128,7 +132,8 @@ def main():
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         for t in THREADS:
-            srv = subprocess.Popen([SERVER, "-p", str(PORT), "-t", str(t), "-b", str(BUFFERS)],
+            mode = ["-a", "-m", "1"] if a.adaptive else []
+            srv = subprocess.Popen([SERVER, "-p", str(PORT), "-t", str(t), "-b", str(BUFFERS)] + mode,
                                    cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 if not wait_for_port(PORT):

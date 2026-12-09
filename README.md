@@ -2,7 +2,7 @@
 
 CS 5600 term project, OSTEP Project G.5 (Concurrent Web Server).
 
-A multi-threaded web server in C: a master thread accepts connections and puts them in a bounded buffer, and a fixed pool of worker threads takes them out and serves static files (producer/consumer). Our research extension, **AdaptivePool**, will resize the worker pool at runtime based on queue length; in Sprint 4 we compare it against fixed-size pools under steady and bursty traffic.
+A multi-threaded web server in C: a master thread accepts connections and puts them in a bounded buffer, and a fixed pool of worker threads takes them out and serves static files (producer/consumer). Our research extension, **AdaptivePool** (`-a`), resizes the worker pool at runtime based on queue length; we compare it against fixed-size pools under steady and bursty traffic.
 
 **Sprint 3 status:** the base server is complete (fixed thread pool, bounded buffer, static files, HTTP status codes), the benchmark rig and baseline results are in [`benchmarks/`](benchmarks/), and the first half of our IEEE paper is in [`docs/paper-draft.pdf`](docs/paper-draft.pdf). Terms we use are defined in [`docs/glossary.md`](docs/glossary.md).
 
@@ -96,6 +96,22 @@ make clean     # removes the .o files and ./wserver
 | `-t` | number of worker threads | 1 |
 | `-b` | bounded buffer size (slots) | 1 |
 | `-s` | scheduling policy: `FIFO` or `SFF` (only FIFO is implemented; `SFF` is accepted but still served in FIFO order) | FIFO |
+| `-a` | **AdaptivePool** (research extension): start with `-m` workers and grow/shrink between `-m` and `-t` | off |
+| `-m` | AdaptivePool: minimum workers | 1 |
+| `-i` | AdaptivePool: monitor sampling interval in ms | 50 |
+| `-l` | AdaptivePool: write a CSV trace of queue length and pool size to this file | none |
+
+Without `-a` the server behaves exactly as in Sprint 3 (fixed pool of `-t` workers).
+
+### AdaptivePool and the test endpoints (Sprint 4)
+
+```bash
+./wserver -p 8080 -a -m 1 -t 8 -b 16 -l pool.csv   # 1..8 workers, trace to pool.csv
+curl "http://localhost:8080/io?ms=20"                # holds a worker for 20 ms (sleep, like blocking I/O)
+curl "http://localhost:8080/cpu?us=5000"            # burns 5 ms of CPU in a worker
+```
+
+`pool.csv` gets one row per sample: `t_ms,queue_len,live_workers,idle_workers,action,delta`.
 
 An invalid option (e.g. `./wserver -s BAD`) prints the usage line and exits with code 1.
 
@@ -132,15 +148,15 @@ The IEEE-format paper (LaTeX source, figures and build steps) is in [`docs/paper
 
 **[Contribution tracker (Excel on Northeastern OneDrive)](https://northeastern-my.sharepoint.com/:x:/r/personal/zhang_yang18_northeastern_edu/Documents/Microsoft%20Teams%20Chat%20Files/contribution_tracker.xlsx?d=wcce97c96934d48a9a7fdd83f74f0cf0c&csf=1&web=1&e=Hk1CsO)**. Shared with the professor and TAs. A snapshot is also in `docs/contribution_tracker.xlsx`.
 
-## Code Status (Sprint 3)
+## Code Status
 
 | File | Role (matches our sequence diagrams) | Status |
 |---|---|---|
 | `src/main.c` | master thread: parse args, create pool, accept loop, clean shutdown | done |
 | `src/net.c` | `socket → bind → listen` (backlog 128) | done |
-| `src/http.c` | parse the request, serve files from `www/` with 200/400/403/404/501 | done |
-| `src/threadpool.c` | fixed-size pool + bounded buffer (1 mutex, 2 condition variables), blocking backpressure | done |
-| `src/adaptive.c` | AdaptivePool monitor thread (research extension) | stub, Sprint 4 |
+| `src/http.c` | parse the request, serve files from `www/` with 200/400/403/404/501; Sprint 4: `/io` and `/cpu` test endpoints | done |
+| `src/threadpool.c` | pool + bounded buffer (1 mutex, 2 condition variables), blocking backpressure; Sprint 4: add/retire workers at runtime | done |
+| `src/adaptive.c` | AdaptivePool monitor thread (research extension): grow on queueing, shrink when idle | done (Sprint 4) |
 
 ## Use of Open-Source Code
 
