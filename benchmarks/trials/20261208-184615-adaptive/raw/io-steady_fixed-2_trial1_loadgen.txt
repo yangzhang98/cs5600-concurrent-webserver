@@ -1,0 +1,4 @@
+/Users/yangzhang/cs5600-concurrent-webserver/wserver -p 8080 -b 16 -t 2
+/usr/local/bin/python3 /Users/yangzhang/cs5600-concurrent-webserver/benchmarks/loadgen.py --port 8080 --duration 20 --seed 1 --out /Users/yangzhang/cs5600-concurrent-webserver/benchmarks/trials/20261208-184615-adaptive/raw/io-steady_fixed-2_trial1.csv --pattern steady --rate 1000 --mix /1k.bin:0.8,/io?ms=10:0.2
+
+{"requests": 19886, "ok": 17565, "errors": 2321, "offered_rps": 994.3, "achieved_rps": 747.5, "lat_mean_ms": 778.388, "p50_ms": 247.55430326331407, "p90_ms": 2218.221933580935, "p99_ms": 6046.440590405837, "max_ms": 6114.0641558449715, "client_send_late_p99_ms": 12.611, "max_inflight": 2300}
