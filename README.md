@@ -4,7 +4,11 @@ CS 5600 term project, OSTEP Project G.5 (Concurrent Web Server).
 
 A multi-threaded web server in C: a master thread accepts connections and puts them in a bounded buffer, and a fixed pool of worker threads takes them out and serves static files (producer/consumer). Our research extension, **AdaptivePool** (`-a`), resizes the worker pool at runtime based on queue length; we compare it against fixed-size pools under steady and bursty traffic.
 
-**Sprint 3 status:** the base server is complete (fixed thread pool, bounded buffer, static files, HTTP status codes), the benchmark rig and baseline results are in [`benchmarks/`](benchmarks/), and the first half of our IEEE paper is in [`docs/paper-draft.pdf`](docs/paper-draft.pdf). Terms we use are defined in [`docs/glossary.md`](docs/glossary.md).
+**Final status (v1.0-final):** the base server and the AdaptivePool extension are complete, both experiments (fixed pools vs. AdaptivePool) are in [`benchmarks/`](benchmarks/) with all raw data, and the final IEEE paper is [`docs/paper-final.pdf`](docs/paper-final.pdf). Terms we use are defined in [`docs/glossary.md`](docs/glossary.md).
+
+**Main result:** AdaptivePool avoided the collapse of undersized pools and found a good size under steady CPU-bound load, but it never had the lowest p99 latency: under bursty load its p99 was 3.6–8.8× that of a fixed pool of 8 workers, because it only grows after a queue has formed and shrinks between bursts. See the paper for the full analysis.
+
+**What the extension changed:** `git diff v0.3-sprint3..v1.0-final -- src/` shows the extension (`src/adaptive.c`, the add/retire functions in `src/threadpool.c`, the `-a/-m/-i/-l` flags in `src/main.c`) and the `/io` and `/cpu` test endpoints (`src/http.c`).
 
 ## Language
 
@@ -142,7 +146,7 @@ Our baseline is [`benchmarks/trials/20261125-211155/`](benchmarks/trials/2026112
 
 ## Paper
 
-The IEEE-format paper (LaTeX source, figures and build steps) is in [`docs/paper/`](docs/paper/); the compiled PDF is [`docs/paper-draft.pdf`](docs/paper-draft.pdf).
+The final IEEE-format paper is [`docs/paper-final.pdf`](docs/paper-final.pdf); its LaTeX source, figures and build steps are in [`docs/paper/`](docs/paper/). The Sprint 3 draft is kept as [`docs/paper-draft.pdf`](docs/paper-draft.pdf).
 
 ## Contribution Tracker
 
@@ -163,6 +167,16 @@ The IEEE-format paper (LaTeX source, figures and build steps) is in [`docs/paper
 No third-party code is copied into this repository; the server was written from scratch. In Sprint 1 we planned to start from the OSTEP starter code, but we changed that so the codebase stays small and every line is easy to explain. We studied nginx's `ngx_thread_pool.c` and Apache httpd's worker MPM as references (see `docs/bibliography.md`), and our thread pool follows the same "one mutex + condition variable + queue" pattern.
 
 ## Deliverables
+
+### Sprint 4 (final)
+
+| Deliverable | Location |
+|---|---|
+| Research extension (AdaptivePool) + base system | `src/` (`git diff v0.3-sprint3..v1.0-final -- src/`) |
+| Benchmark scripts + reproduction steps | [`benchmarks/README.md`](benchmarks/README.md) (Sprint 4 section) |
+| Raw data: Sprint 3 baseline, Experiment A (same rig, AdaptivePool), Experiment B (open-loop) | `benchmarks/trials/20261125-211155/`, `benchmarks/trials/20261208-190754-static-adaptive/`, `benchmarks/trials/20261208-184615-adaptive/` |
+| Final paper (IEEE, PDF + LaTeX source) | [`docs/paper-final.pdf`](docs/paper-final.pdf), [`docs/paper/`](docs/paper/) |
+| Cumulative AI reflection | [`docs/ai-reflections.md`](docs/ai-reflections.md) |
 
 ### Sprint 3
 
