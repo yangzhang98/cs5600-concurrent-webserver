@@ -63,3 +63,39 @@ What helped most was having AI explain possible interpretations of benchmark res
 Where it went wrong: AI sometimes suggested explanations that sounded reasonable but were not necessarily supported by our actual benchmark data. A performance result alone does not prove why the system behaved that way. We still needed to examine the measurements and distinguish observations from hypotheses.
 
 My takeaway is that AI is useful for exploring performance questions and organizing technical writing, but conclusions must come from our experiments and verified evidence.
+
+---
+
+## Sprint 4 (Final, cumulative)
+
+### Selena (Yang) Zhang
+
+Looking back, my use of AI changed a lot over the four sprints. In Sprint 1 and 2 I mostly used Claude to understand things: the producer/consumer model, how the skeleton should be split into files, and whether our citations were real. In Sprint 3 I used it more during implementation, for the thread pool and the `wrk` benchmark scripts. In Sprint 4 I relied on it the most. The AdaptivePool design (watching the queue, growing fast and shrinking slowly) came from our own proposal in Sprint 1 and 2, and I used Claude to turn that design into a first implementation, along with the test endpoints, the open-loop load generator and a first draft of the paper. I then built and tested everything on my Mac, ran all the experiments, and checked every result and number in the paper against our data.
+
+What worked: it was really fast, and it was good at catching measurement problems I wouldn't have noticed. For example, it pointed out that `wrk` is closed-loop, so a queue never builds up, and it added a check for how late the client itself sends requests. That check later explained an outlier in our data.
+
+What didn't: it still made mistakes I had to catch, like the httpd "doubles threads" claim in Sprint 2, a citation I couldn't verify in Sprint 3, and in Sprint 4 a test command that didn't work in my Mac's shell. Also, our hypothesis turned out to be mostly wrong. AI can't make an idea work. It can only help you test it faster.
+
+What I'd do differently: when AI writes a big chunk of code, I would go through it line by line before running anything, instead of reading it afterwards. Having working code is not the same as understanding it, and that gap is easy to miss when everything compiles on the first try.
+
+My biggest lesson is that deep understanding comes from the data, not from the explanation. I only really understood why AdaptivePool lost when I looked at the timeline of pool size against latency and saw the pool still growing halfway through every burst. AI helped me get to that graph quickly, but I had to look at it and understand it myself.
+
+### Minyuan Wang
+
+This sprint I used both Claude and ChatGPT to understand and work through the AdaptivePool implementation. Compared with Sprint 3, the system became more complicated because the worker pool could now grow and shrink while the server was running. I used these tools to help reason about how the monitor thread should interact with the worker pool, how new workers could be added, and how idle workers could be retired without disrupting ongoing requests.
+
+What helped most was using Claude and ChatGPT to break down the dynamic thread pool into smaller problems. They provided different explanations and implementation suggestions for thread coordination, synchronization, and the interaction between the queue and the number of active workers. This made it easier to understand the overall design and integration.
+
+Where they went wrong: some suggestions did not fully account for our existing thread pool structure and synchronization rules. AI could explain a possible implementation, but that did not mean it would work safely with our actual code. We still had to review the logic and test the behavior ourselves.
+
+My takeaway is that AI can help make complicated concurrency problems easier to approach, but correct integration and thread safety still require our own understanding.
+
+### Yao Qin
+
+This sprint I used both Claude and ChatGPT mainly to help with the performance evaluation of AdaptivePool and the interpretation of our experimental results. I used them to think through different workload patterns, including steady and bursty traffic, and to understand how fixed-size pools and adaptive pools might behave differently under I/O-bound and CPU-bound workloads.
+
+What helped most was using Claude and ChatGPT to explore the relationship between queue length, worker pool size, throughput, and tail latency. They also helped me understand why we needed an open-loop load generator instead of relying only on wrk. With open-loop testing, requests are sent according to a planned schedule, making it possible to observe queue buildup and response delays under heavy bursts.
+
+Where they went wrong: some of our original expectations about AdaptivePool were not supported by the experimental results. AI could help explain why an adaptive design might perform better, but that did not mean our implementation would actually outperform fixed-size pools. We had to look at the latency results and pool-size timelines rather than rely on theoretical explanations.
+
+My biggest takeaway is that performance research is not about proving that our design works. It is about testing our assumptions honestly and accepting what the data shows.
